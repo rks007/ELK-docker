@@ -1,0 +1,51 @@
+# filebeat/filebeat.yml
+filebeat.inputs:
+- type: filestream
+  id: docker-containers
+  prospector.scanner.fingerprint.length: 128
+  prospector.scanner.fingerprint.offset: 0   # 👈 try 0 or 512 to make fingerprints unique
+  paths:
+    - '/var/lib/docker/containers/*/*.log'
+  parsers:
+    - container:
+        stream: all
+        format: docker
+  processors:
+    - add_docker_metadata:
+        host: "unix:///var/run/docker.sock"
+    # Only collect logs from our ELK demo containers
+    - drop_event:
+        when:
+          not:
+            or:
+              - contains:
+                  container.name: "express-app"
+              - contains:
+                  container.name: "logstash" 
+              - contains:
+                  container.name: "elasticsearch"
+              - contains:
+                  container.name: "kibana"
+    - decode_json_fields:
+        fields: ["message"]
+        target: ""
+        overwrite_keys: true
+        when:
+          regexp:
+            message: '^{.*}'
+
+# Output to Logstash
+output.logstash:
+  hosts: ["logstash:5044"]
+
+# Logging
+logging.level: info
+logging.to_files: false
+
+# Disable monitoring to save resources
+monitoring.enabled: false
+
+# Template settings
+setup.template.settings:
+  index.number_of_shards: 1
+  index.number_of_replicas: 0
